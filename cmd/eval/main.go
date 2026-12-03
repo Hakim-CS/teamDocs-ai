@@ -89,7 +89,8 @@ type outcome struct {
 
 type options struct {
 	corpus, golden, baseline, out, split string
-	k                                    int
+	k, candidates                        int
+	rerank                               string
 	minScore, tolerance                  float64
 	writeBaseline, skipIngest, sweep     bool
 }
@@ -102,6 +103,8 @@ func main() {
 	flag.StringVar(&o.out, "out", "", "also write per-question results to this JSON file (for -compare)")
 	flag.StringVar(&o.split, "split", "", `evaluate one half of the questions: "dev" (for tuning) or "test" (for reporting)`)
 	flag.IntVar(&o.k, "k", 5, "chunks retrieved per question")
+	flag.StringVar(&o.rerank, "rerank", "", `rerank the candidates: "llm", or "shuffle" (negative control); empty is vector order`)
+	flag.IntVar(&o.candidates, "candidates", 20, "hits the reranker sees before the top k are kept")
 	flag.Float64Var(&o.minScore, "min-score", -1, "similarity floor (default: RETRIEVAL_MIN_SCORE / app default)")
 	flag.Float64Var(&o.tolerance, "tolerance", 0.02, "allowed drop per metric before failing (never less than 2 questions' worth)")
 	flag.BoolVar(&o.writeBaseline, "write-baseline", false, "write current metrics to -baseline instead of gating")
@@ -191,7 +194,12 @@ func run(o options) error {
 		return err
 	}
 
-	retriever := rag.New(embedder, store, rag.Options{TopK: o.k, MinScore: o.minScore})
+	// Only this pass reranks: the sweep and AUC above are about cosine scores.
+	reranker, err := newReranker(o.rerank, cfg)
+	if err != nil {
+		return err
+	}
+	retriever := rag.New(embedder, store, rag.Options{TopK: o.k, MinScore: o.minScore, Reranker: reranker, Candidates: o.candidates})
 	outs, _, err := runCases(ctx, retriever, cases)
 	if err != nil {
 		return err
@@ -311,6 +319,18 @@ func indexCorpus(ctx context.Context, dir string, embedder llm.Embedder, store *
 	}
 	fmt.Fprintf(os.Stderr, "indexed %d chunks in %s\n", total, time.Since(start).Round(time.Millisecond))
 	return nil
+}
+
+func newReranker(mode string, cfg config.Config) (*rag.Reranker, error) {
+	switch mode {
+	case "":
+		return nil, nil
+	case "llm":
+		return rag.NewReranker(llm.New(cfg)), nil
+	case "shuffle":
+		return rag.NewShuffleReranker(1), nil
+	}
+	return nil, fmt.Errorf(`-rerank must be "llm" or "shuffle", got %q`, mode)
 }
 
 // runCases runs every question through the retriever. scores holds each
@@ -540,7 +560,7 @@ func gate(cur Baseline, path string, tolerance float64, pos, neg int) error {
 	if len(failed) > 0 {
 		return fmt.Errorf("regression:\n  %s", strings.Join(failed, "\n  "))
 	}
-	fmt.Printf("\nGate passed (tolerance %.2f vs %s).\n", tolerance, path)
+	fmt.Printf("\nGate passed (tolerance %.2f or %d questions, whichever is larger, vs %s).\n", tolerance, slackQuestions, path)
 	return nil
 }
 
