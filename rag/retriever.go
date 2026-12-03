@@ -4,6 +4,7 @@
 package rag
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"godocs-rag/llm"
@@ -11,7 +12,10 @@ import (
 	"slices"
 )
 
-const defaultTopK = 5
+const (
+	defaultTopK       = 5
+	defaultCandidates = 20
+)
 
 type Options struct {
 	TopK int
@@ -22,6 +26,10 @@ type Options struct {
 	// (see cmd/eval); 0 disables it.
 	MinScore float64
 	Rewriter *Rewriter
+	// Reranker, when set, reorders Candidates hits and Search keeps the top
+	// TopK. The floor still gates on the vector scores, before reranking.
+	Reranker   *Reranker
+	Candidates int
 }
 
 // SearchResult is one retrieved chunk, independent of prompt format.
@@ -39,6 +47,8 @@ type Retriever struct {
 	rewriter *Rewriter
 	topK     int
 	minScore float64
+	reranker *Reranker
+	fetch    int // hits requested from the store
 }
 
 func New(embedder llm.Embedder, store vector.Store, opts Options) *Retriever {
@@ -46,12 +56,18 @@ func New(embedder llm.Embedder, store vector.Store, opts Options) *Retriever {
 	if topK <= 0 {
 		topK = defaultTopK
 	}
+	fetch := topK
+	if opts.Reranker != nil {
+		fetch = max(topK, cmp.Or(opts.Candidates, defaultCandidates))
+	}
 	return &Retriever{
 		embedder: embedder,
 		store:    store,
 		rewriter: opts.Rewriter,
 		topK:     topK,
 		minScore: opts.MinScore,
+		reranker: opts.Reranker,
+		fetch:    fetch,
 	}
 }
 
@@ -78,7 +94,7 @@ func (r *Retriever) Search(ctx context.Context, history []llm.Message) ([]Search
 		return nil, fmt.Errorf("embed query: %w", err)
 	}
 
-	hits, err := r.store.Query(ctx, vec, r.topK)
+	hits, err := r.store.Query(ctx, vec, r.fetch)
 	if err != nil {
 		return nil, fmt.Errorf("vector query: %w", err)
 	}
@@ -103,7 +119,12 @@ func (r *Retriever) Search(ctx context.Context, history []llm.Message) ([]Search
 		}
 		results = append(results, res)
 	}
-	return results, nil
+	if r.reranker != nil {
+		if results, err = r.reranker.Rerank(ctx, query, results); err != nil {
+			return nil, err
+		}
+	}
+	return results[:min(len(results), r.topK)], nil
 }
 
 func (r *Retriever) buildQuery(ctx context.Context, history []llm.Message) string {
