@@ -80,23 +80,43 @@ Details, controls and how to reproduce each row: [docs/experiments.md](docs/expe
 
 ## Quick start
 
-Requirements: Go 1.26+, Docker, and [Ollama](https://ollama.com) (or any OpenAI-compatible provider).
+### With Docker (nothing else to install)
+
+Requirements: Docker with Compose. Tested on Docker Desktop, CPU only, 8 GB of memory.
 
 ```sh
-cp .env.example .env            # set a local Postgres password in both places
+git clone https://github.com/Hakim-CS/go-docs-rag.git
+cd go-docs-rag
+cp .env.example .env     # set POSTGRES_PASSWORD
+docker compose up        # or `make up` to run it in the background
+```
+
+Then open <http://localhost:8080/chat>.
+
+The first start downloads the Ollama image and two models (gemma3 3.4 GB, nomic-embed-text 274 MB), then indexes `corpus/`. Wait for the log line `seeded /app/corpus: 25 indexed`: until then, answers miss some sources. On a 20-core CPU, indexing took 5 minutes and the first answer 45 seconds. Later starts took 7 seconds, because the models stay in a volume and unchanged files are skipped.
+
+- If a local Postgres already uses port 5432, set `POSTGRES_PORT` in `.env`.
+- The page shows no upload buttons in Docker: uploads need `UPLOAD_API_KEY` and `curl` ([reference](docs/reference.md)).
+- `docker compose down` stops everything and keeps the data. `docker compose down -v` also deletes the database and the models.
+
+### With Go and a local Ollama
+
+Requirements: Go 1.26+, Docker (for Postgres), and [Ollama](https://ollama.com) or any OpenAI-compatible provider.
+
+```sh
+cp .env.example .env     # set a local Postgres password in both places
 ollama pull gemma3
 ollama pull nomic-embed-text
 docker compose up -d postgres
-cp corpus/*.txt documents/      # the watcher indexes and moves them to documents/processed/
-go run ./cmd/rag
+SEED_DIR=./corpus go run ./cmd/rag
 ```
 
-Then use the terminal prompt or open <http://127.0.0.1:8080/chat>.
+Then use the terminal prompt or open <http://127.0.0.1:8080/chat>. Files dropped into `documents/` are indexed too, and moved to `documents/processed/`.
 
 Run the eval:
 
 ```sh
-docker compose --profile eval up -d eval-db
+docker compose --profile eval up -d eval-db   # `make eval` runs this line and the next
 go run ./cmd/eval                          # report + gate against eval/baseline.json
 go run ./cmd/eval -out a.json              # also save per-question results
 go run ./cmd/eval -compare a.json b.json   # paired: flips, McNemar p, MRR bootstrap CI
@@ -108,11 +128,11 @@ All flags are in [docs/eval.md](docs/eval.md#running-it). Configuration, the HTT
 
 | Path | Responsibility |
 | --- | --- |
-| `cmd/rag` | The app: REPL + web server + ingest watcher. |
+| `cmd/rag` | The app: REPL + web server + ingest watcher. `-serve` runs it without the REPL (the Docker image does). |
 | `cmd/eval` | Retrieval eval and CI gate. |
 | `cmd/corpus` | Regenerates `corpus/` from `go doc`. |
 | `app/` | Wiring and lifecycle. |
-| `ingest/` | Chunking, embedding, directory watcher. |
+| `ingest/` | Chunking, embedding, startup indexing (`SEED_DIR`), directory watcher. |
 | `rag/` | Query rewriting, retrieval, prompt context. |
 | `vector/`, `vector/pgvector/` | Store interface and Postgres implementation. |
 | `llm/` | OpenAI-compatible chat, embedding and vision clients. |
