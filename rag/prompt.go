@@ -2,7 +2,7 @@ package rag
 
 import (
 	"fmt"
-	"godocs-rag/llm"
+	"github.com/Hakim-CS/go-docs-rag/llm"
 	"strings"
 )
 

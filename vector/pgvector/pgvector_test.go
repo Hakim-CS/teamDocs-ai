@@ -3,7 +3,7 @@ package pgvector
 import (
 	"context"
 	"fmt"
-	"godocs-rag/vector"
+	"github.com/Hakim-CS/go-docs-rag/vector"
 	"math"
 	"os"
 	"slices"

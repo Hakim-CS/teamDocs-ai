@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"godocs-rag/llm"
+	"github.com/Hakim-CS/go-docs-rag/llm"
 	"math/rand/v2"
 	"regexp"
 	"slices"

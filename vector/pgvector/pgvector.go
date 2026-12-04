@@ -10,7 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"godocs-rag/vector"
+	"github.com/Hakim-CS/go-docs-rag/vector"
 	"slices"
 	"strings"
 

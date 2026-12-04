@@ -1,7 +1,7 @@
 package rag
 
 import (
-	"godocs-rag/llm"
+	"github.com/Hakim-CS/go-docs-rag/llm"
 	"strings"
 	"testing"
 )

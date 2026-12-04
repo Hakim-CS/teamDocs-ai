@@ -3,7 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
-	"godocs-rag/ingest"
+	"github.com/Hakim-CS/go-docs-rag/ingest"
 	"io"
 	"log"
 	"mime"

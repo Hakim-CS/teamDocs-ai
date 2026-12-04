@@ -6,7 +6,7 @@ package llm
 
 import (
 	"context"
-	"godocs-rag/config"
+	"github.com/Hakim-CS/go-docs-rag/config"
 	"strings"
 
 	"github.com/openai/openai-go/v3"

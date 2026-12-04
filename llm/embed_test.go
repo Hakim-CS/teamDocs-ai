@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"godocs-rag/config"
+	"github.com/Hakim-CS/go-docs-rag/config"
 	"net/http"
 	"net/http/httptest"
 	"slices"

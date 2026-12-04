@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"godocs-rag/rag"
-	"godocs-rag/vector"
+	"github.com/Hakim-CS/go-docs-rag/rag"
+	"github.com/Hakim-CS/go-docs-rag/vector"
 	"math"
 	"os"
 	"path/filepath"

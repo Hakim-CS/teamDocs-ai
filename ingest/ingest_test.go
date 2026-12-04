@@ -2,7 +2,7 @@ package ingest
 
 import (
 	"context"
-	"godocs-rag/vector"
+	"github.com/Hakim-CS/go-docs-rag/vector"
 	"testing"
 )
 

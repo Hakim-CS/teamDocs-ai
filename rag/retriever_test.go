@@ -2,8 +2,8 @@ package rag
 
 import (
 	"context"
-	"godocs-rag/llm"
-	"godocs-rag/vector"
+	"github.com/Hakim-CS/go-docs-rag/llm"
+	"github.com/Hakim-CS/go-docs-rag/vector"
 	"slices"
 	"testing"
 )

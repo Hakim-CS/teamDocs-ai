@@ -5,8 +5,8 @@ package main
 import (
 	"context"
 	"fmt"
-	"godocs-rag/app"
-	"godocs-rag/config"
+	"github.com/Hakim-CS/go-docs-rag/app"
+	"github.com/Hakim-CS/go-docs-rag/config"
 	"os"
 	"os/signal"
 	"syscall"

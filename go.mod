@@ -1,4 +1,4 @@
-module godocs-rag
+module github.com/Hakim-CS/go-docs-rag
 
 go 1.26.2
 
