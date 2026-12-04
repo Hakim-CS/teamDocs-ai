@@ -10,10 +10,6 @@ Ask a question about the Go standard library and get an answer drawn from the re
 
 The main part is the eval. 232 hand-labelled questions run through the same retriever the app uses, on every pull request. CI fails if recall, MRR or abstention drops below the committed baseline. A change counts as an improvement only when a paired test (McNemar, bootstrap CI) supports it. Of the six retrieval changes tested so far, three were not shipped because the paired test did not support them.
 
-<!-- Demo GIF: record docs/demo.gif, then replace this comment with
-<p align="center"><img src="docs/demo.gif" alt="Web chat: a Go question answered with a cited source file, then an unrelated question refused" width="800"></p>
--->
-
 ## Results
 
 | Recall@1 | Recall@5 | MRR@5 | Out-of-scope refused | Separation AUC | Query latency p50 |
