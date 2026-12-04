@@ -13,8 +13,6 @@ import (
 	"regexp"
 )
 
-const injectionScanBudget = 64 * 1024
-
 const maxJSONBodyBytes = 1 << 20
 
 const maxMultipartBytes = 10 << 20
@@ -43,11 +41,10 @@ var injectionPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\[\s*(?:INST|SYSTEM|/SYSTEM)\s*\]`),
 }
 
+// scanForInjection scans all of s: text past a cut-off would reach the model
+// unscanned. These patterns run at about 5 MB/s, so the body limits above
+// bound the cost (about 0.2 s for a full chat body).
 func scanForInjection(s string) string {
-	if len(s) > injectionScanBudget {
-		s = s[:injectionScanBudget]
-	}
-
 	for _, p := range injectionPatterns {
 		if p.MatchString(s) {
 			return p.String()
@@ -106,12 +103,11 @@ func inspectJSON(w http.ResponseWriter, r *http.Request, next http.Handler) {
 		rejectBody(w, r, err, "invalid JSON body")
 		return
 	}
+	// Every turn, not only user turns: the client sends the whole history,
+	// so an "assistant" turn may be text the client wrote.
 	for _, m := range req.Messages {
-		if m.Role != "user" {
-			continue
-		}
 		if hit := scanForInjection(m.Content); hit != "" {
-			log.Printf("[web-defense] blocked chat request: pattern=%q route=%s", hit, r.URL.Path)
+			log.Printf("[web-defense] blocked chat request: pattern=%q role=%s route=%s", hit, m.Role, r.URL.Path)
 			http.Error(w, "request rejected by injection-defense filter", http.StatusBadRequest)
 			return
 		}
@@ -168,7 +164,7 @@ func scanFilePart(fh *multipart.FileHeader) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	buf, err := io.ReadAll(io.LimitReader(f, injectionScanBudget+1))
+	buf, err := io.ReadAll(f) // the form is already capped at maxMultipartBytes
 	if err != nil {
 		return "", err
 	}
