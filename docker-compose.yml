@@ -70,6 +70,9 @@ services:
       EMBEDDING_MODEL: nomic-embed-text
       EMBEDDING_DIM: "768"
       SEED_DIR: /app/corpus
+      # The container listens on 0.0.0.0, so uploads work only with a key
+      # (Authorization: Bearer <key>); unset, they stay off.
+      UPLOAD_API_KEY: ${UPLOAD_API_KEY:-}
     ports:
       - "127.0.0.1:8080:8080"
 
