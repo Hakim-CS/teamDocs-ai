@@ -22,7 +22,7 @@ type CaseResult struct {
 	Question  string  `json:"q"`
 	Source    string  `json:"source,omitempty"`
 	Kind      string  `json:"kind,omitempty"`
-	Rank     int     `json:"rank"`       // first relevant hit, 1-based; 0 = miss
+	Rank      int     `json:"rank"`       // first relevant hit, 1-based; 0 = miss
 	Hits      int     `json:"hits"`       // hits returned after the floor
 	BestScore float64 `json:"best_score"` // top similarity before the floor
 }
