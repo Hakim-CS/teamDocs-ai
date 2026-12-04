@@ -44,6 +44,14 @@ curl -H "Authorization: Bearer $UPLOAD_API_KEY" -F file=@notes.md http://127.0.0
 
 ## Tests
 
+CI runs four jobs on every push and pull request: `test` (gofmt, vet, race tests, the Postgres tests), `lint` (golangci-lint v2.15.0, standard linters, config in `.golangci.yml`), `docker` (builds the image, checks `/healthz` and `/chat`, and that `docker stop` exits 0) and `eval` (the retrieval gate). The Makefile runs the same checks locally:
+
+```sh
+make test     # gofmt (tracked files), go vet, go test -race
+make lint     # golangci-lint v2
+make eval     # starts eval-db, then go run ./cmd/eval (embeds with the endpoint in .env)
+```
+
 ```sh
 go test -race ./...
 # include the Postgres integration test:
