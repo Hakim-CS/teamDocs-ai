@@ -37,7 +37,7 @@ func TestLoadReadsServerLimits(t *testing.T) {
 
 func TestValidateRejectsNonPositiveLimits(t *testing.T) {
 	base := Config{BaseURL: "http://localhost", Model: "model", EmbeddingDim: 3, EmbeddingModel: "embed",
-		HTTPAddr: ":8080", IngestDir: "in", ProcessedDir: "out", ChatTimeout: time.Minute, RateLimitPerMin: 30}
+		HTTPAddr: ":8080", IngestDir: "in", ProcessedDir: "out", ChatTimeout: time.Minute, RateLimitPerMin: 30, Mode: ModeREPL}
 	if err := base.Validate(); err != nil {
 		t.Fatalf("valid config rejected: %v", err)
 	}
@@ -52,8 +52,30 @@ func TestValidateRejectsNonPositiveLimits(t *testing.T) {
 }
 
 func TestValidateRejectsSameDirectories(t *testing.T) {
-	c := Config{BaseURL: "http://localhost", Model: "model", EmbeddingDim: 3, EmbeddingModel: "embed", HTTPAddr: ":8080", IngestDir: "docs", ProcessedDir: "docs", ChatTimeout: time.Minute, RateLimitPerMin: 30}
+	c := Config{BaseURL: "http://localhost", Model: "model", EmbeddingDim: 3, EmbeddingModel: "embed", HTTPAddr: ":8080", IngestDir: "docs", ProcessedDir: "docs", ChatTimeout: time.Minute, RateLimitPerMin: 30, Mode: ModeREPL}
 	if err := c.Validate(); err == nil {
 		t.Fatal("expected same-directory validation error")
+	}
+}
+
+func TestLoadReadsMode(t *testing.T) {
+	t.Setenv("RAG_MODE", "")
+	if c := Load(); c.Mode != ModeREPL {
+		t.Fatalf("default Mode = %q, want %q", c.Mode, ModeREPL)
+	}
+	t.Setenv("RAG_MODE", "serve")
+	if c := Load(); c.Mode != ModeServe {
+		t.Fatalf("Mode = %q, want %q", c.Mode, ModeServe)
+	}
+}
+
+// A typo must not silently start the REPL: in a container stdin is empty,
+// so the REPL would exit at once and take the server with it.
+func TestValidateRejectsUnknownMode(t *testing.T) {
+	c := Config{BaseURL: "http://localhost", Model: "model", EmbeddingDim: 3, EmbeddingModel: "embed",
+		HTTPAddr: ":8080", IngestDir: "in", ProcessedDir: "out", ChatTimeout: time.Minute, RateLimitPerMin: 30,
+		Mode: "server"}
+	if err := c.Validate(); err == nil {
+		t.Fatal(`RAG_MODE "server" accepted`)
 	}
 }

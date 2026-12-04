@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"github.com/Hakim-CS/go-docs-rag/chat"
 	"github.com/Hakim-CS/go-docs-rag/config"
 	"github.com/Hakim-CS/go-docs-rag/ingest"
@@ -18,9 +19,9 @@ import (
 	"sync"
 )
 
-// Run starts the background services and blocks on the REPL. When the
-// REPL exits (or ctx is cancelled) everything is shut down before Run
-// returns.
+// Run starts the background services and blocks on the foreground one:
+// the REPL, or in serve mode the web server. When that exits (or ctx is
+// cancelled) everything is shut down before Run returns.
 func Run(parent context.Context, cfg config.Config) error {
 	// Status lines go to stderr so they don't interleave with chat on stdout.
 	logger := log.New(os.Stderr, "[rag] ", log.LstdFlags)
@@ -74,6 +75,20 @@ func Run(parent context.Context, cfg config.Config) error {
 		ChatTimeout:      cfg.ChatTimeout,
 		RateLimitPerMin:  cfg.RateLimitPerMin,
 	})
+	if cfg.Mode == config.ModeServe {
+		// The server is the whole process here, so a failure to start or
+		// listen ends Run instead of leaving it idle.
+		if err == nil {
+			logger.Printf("web chat at http://%s/chat", cfg.HTTPAddr)
+			err = srv.Run(ctx)
+		}
+		cancel()
+		wg.Wait()
+		if err != nil {
+			return fmt.Errorf("web server: %w", err)
+		}
+		return nil
+	}
 	if err != nil {
 		logger.Printf("web server disabled: %v", err)
 	} else {

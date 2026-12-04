@@ -14,6 +14,7 @@
 | `SYSTEM_PROMPT_FILE` | System prompt, default `prompts/system-custom.md`. |
 | `INGEST_DIR`, `PROCESSED_DIR`, `IMAGES_DIR` | Watched folder, archive folder, uploaded images. |
 | `HTTP_ADDR` | Web server address (default `127.0.0.1:8080`). |
+| `RAG_MODE` | `repl` (default): terminal chat plus the web server and watcher. `serve`: only the web server and watcher, until SIGINT or SIGTERM; the process exits with an error if the server cannot listen. The `-serve` flag does the same. |
 | `VISION_MODEL` | Optional model for `/api/caption`. |
 | `UPLOAD_API_KEY` | When set, `/api/upload`, `/api/upload/image` and `/api/caption` require `Authorization: Bearer <key>` (401 otherwise). When empty, those routes work only if `HTTP_ADDR` is a loopback address (`127.0.0.1`, `localhost`) and return 503 on any other bind. The chat page does not send the key, so with a key set its upload buttons get 401; upload with `curl` instead (below). |
 | `CHAT_TIMEOUT` | Limit for one chat request, retrieval plus the streamed answer (Go duration, default `120s`). The query rewrite has its own 15 s limit and then falls back to the last user message. |

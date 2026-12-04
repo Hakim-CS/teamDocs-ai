@@ -65,7 +65,17 @@ type Config struct {
 	// RateLimitPerMin is the request budget per client IP per minute,
 	// shared by the chat and upload routes.
 	RateLimitPerMin int
+
+	// Mode is ModeREPL (terminal chat in the foreground) or ModeServe
+	// (web server and watcher only, for containers without a TTY).
+	Mode string
 }
+
+// Run modes for cmd/rag, set by RAG_MODE or the -serve flag.
+const (
+	ModeREPL  = "repl"
+	ModeServe = "serve"
+)
 
 // DefaultMinScore was chosen from the eval run recorded in
 // eval/baseline.json (nomic-embed-text over corpus/).
@@ -93,6 +103,8 @@ func (c Config) Validate() error {
 		return errors.New("CHAT_TIMEOUT must be a positive duration, e.g. 120s")
 	case c.RateLimitPerMin <= 0:
 		return errors.New("RATE_LIMIT_PER_MIN must be greater than zero")
+	case c.Mode != ModeREPL && c.Mode != ModeServe:
+		return errors.New(`RAG_MODE must be "repl" or "serve"`)
 	}
 	return nil
 }
@@ -123,6 +135,7 @@ func Load() Config {
 		UploadAPIKey:            os.Getenv("UPLOAD_API_KEY"),
 		ChatTimeout:             durationOr(os.Getenv("CHAT_TIMEOUT"), 120*time.Second),
 		RateLimitPerMin:         atoiOr(os.Getenv("RATE_LIMIT_PER_MIN"), 30),
+		Mode:                    envOr("RAG_MODE", ModeREPL),
 	}
 
 	// Reuse the chat endpoint for embeddings unless one is set. The chat
