@@ -15,6 +15,9 @@
 | `INGEST_DIR`, `PROCESSED_DIR`, `IMAGES_DIR` | Watched folder, archive folder, uploaded images. |
 | `HTTP_ADDR` | Web server address (default `127.0.0.1:8080`). |
 | `VISION_MODEL` | Optional model for `/api/caption`. |
+| `UPLOAD_API_KEY` | When set, `/api/upload`, `/api/upload/image` and `/api/caption` require `Authorization: Bearer <key>` (401 otherwise). When empty, those routes work only if `HTTP_ADDR` is a loopback address (`127.0.0.1`, `localhost`) and return 503 on any other bind. The chat page does not send the key, so with a key set its upload buttons get 401; upload with `curl` instead (below). |
+| `CHAT_TIMEOUT` | Limit for one chat request, retrieval plus the streamed answer (Go duration, default `120s`). The query rewrite has its own 15 s limit and then falls back to the last user message. |
+| `RATE_LIMIT_PER_MIN` | Requests per minute per client IP, counted across the chat and upload routes together (default 30; 429 when exceeded). The key is the TCP peer address, so behind a reverse proxy all clients share one budget. |
 
 Changing the embedding model or dimension requires a fresh table: `docker compose down -v` (this deletes the local database volume) and re-ingest. Changing the document prefix only needs a re-ingest; the app logs a warning at startup when stored chunks were embedded differently.
 
@@ -23,12 +26,19 @@ Changing the embedding model or dimension requires a fresh table: `docker compos
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | `GET` | `/chat` | Browser chat UI. |
-| `POST` | `/api/chat/stream` | `{"messages":[...]}` → SSE `delta` / `done` / `error` events. Only `user`/`assistant` roles are accepted. |
-| `POST` | `/api/upload` | Ingest a `.txt` / `.md` file. |
+| `POST` | `/api/chat/stream` | `{"messages":[...]}` → SSE `delta` / `done` / `error` events. Only `user`/`assistant` roles are accepted. Requires `Content-Type: application/json` (415 otherwise) and a body of at most 1 MB (413). |
+| `POST` | `/api/upload` | Ingest a `.txt` / `.md` file. It is stored as source `upload/<timestamp>-<name>`, so it never replaces a corpus document. |
 | `POST` | `/api/upload/image` | Ingest an image by its description. |
 | `POST` | `/api/caption` | Caption an image (when `VISION_MODEL` is set). |
 | `GET` | `/images/{file}` | Uploaded images (no directory listing). |
-| `GET` | `/healthz`, `/readyz` | Liveness and readiness. |
+| `GET` | `/healthz` | Liveness: the process is up. |
+| `GET` | `/readyz` | Readiness: 200 when the vector store answers a ping within 2 s, 503 otherwise. |
+
+The upload and caption routes need the key described under `UPLOAD_API_KEY`. The chat and upload routes are rate-limited per client IP. Error responses carry a generic message; the details go to the server log.
+
+```sh
+curl -H "Authorization: Bearer $UPLOAD_API_KEY" -F file=@notes.md http://127.0.0.1:8080/api/upload
+```
 
 ## Tests
 

@@ -123,7 +123,7 @@ All flags are in [docs/eval.md](docs/eval.md#running-it). Configuration, the HTT
 
 - **The eval scores retrieval, not answers.** There is no answer-level eval yet, and declaration chunks are small (median 297 bytes), so each excerpt gives the model less context.
 - **The client owns the conversation history.** The server rejects client-sent `system` messages, but a client can still forge `assistant` turns. Server-side sessions would close this.
-- **Uploads are unauthenticated**, and uploaded documents are retrieved into the prompt, so a malicious document can attempt indirect prompt injection. The regex filter in `web/injection.go` is a tripwire, not a security boundary. Bind to `127.0.0.1` (the default).
+- **Uploaded documents are retrieved into the prompt**, so anyone allowed to upload can attempt indirect prompt injection. Uploads need `UPLOAD_API_KEY` or a loopback bind, and they are stored under their own `upload/` source, so they can't replace a corpus document. The regex filter in `web/injection.go` is a tripwire, not a security boundary.
 - **Abstention is measured on only 30 questions**, and the CI gate allows two questions of noise there. A gate on the separation AUC would be sharper ([details](docs/eval.md#the-ci-gate)).
 - Only `go doc` text is split on declarations; other documents use byte windows, and the overlap start isn't snapped to a word boundary. Conversation history is in memory only.
 
@@ -134,7 +134,7 @@ Each step is judged by the eval, not by intuition:
 1. **Decide the floor.** On the corrected index the dev-split rule picks 0.525, not 0.55 ([trade-off](docs/eval.md#relevance-floor)).
 2. **LLM rerank of the top 20 (in progress).** Hybrid search found passages at rank 2 to 5 that a reranker could promote. The eval can already run it (`-rerank llm`, with `-rerank shuffle` as the negative control); the app does not use it, and it is not measured yet. Then an embedding-model bake-off. Each ships only if `-compare` shows a significant gain.
 3. **Verified citations:** structured sources in the SSE stream, checked against the chunks actually supplied.
-4. **Server-side sessions, upload auth, rate limiting.**
+4. **Server-side sessions**, so a client can't forge `assistant` turns.
 
 ## License
 
