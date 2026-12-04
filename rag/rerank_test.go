@@ -116,3 +116,25 @@ func TestParseScore(t *testing.T) {
 		}
 	}
 }
+
+// A small model sometimes replies with nothing. One such reply must not
+// abort the search: it is retried once, then the passage ranks as
+// unrelated and is counted.
+func TestRerankSurvivesUnparseableReply(t *testing.T) {
+	calls := map[string]int{}
+	rr := &Reranker{score: func(_ context.Context, _, passage string) (float64, error) {
+		calls[passage]++
+		switch {
+		case passage == "never", passage == "once" && calls[passage] == 1:
+			return parseScore("")
+		}
+		return 5, nil
+	}}
+	got, err := rr.Rerank(context.Background(), "q", []SearchResult{{Content: "never"}, {Content: "once"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Content != "once" || calls["once"] != 2 || calls["never"] != 2 || rr.Unscored() != 1 {
+		t.Fatalf("first %q, calls %v, unscored %d", got[0].Content, calls, rr.Unscored())
+	}
+}

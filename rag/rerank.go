@@ -2,12 +2,14 @@ package rag
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"godocs-rag/llm"
 	"math/rand/v2"
 	"regexp"
 	"slices"
 	"strconv"
+	"sync/atomic"
 )
 
 const rerankSystemPrompt = `You judge whether a documentation excerpt helps answer a developer's question.
@@ -17,12 +19,19 @@ Reply with one integer from 0 to 10:
 
 Output only the number.`
 
+var errNoScore = errors.New("no usable score")
+
 // Reranker reorders retrieved chunks by a relevance score, one chunk at a
 // time. Scoring each chunk alone keeps a small local model on a task it can
 // do (one number out); asking it to order twenty passages at once is not.
 type Reranker struct {
-	score func(ctx context.Context, query, passage string) (float64, error)
+	score    func(ctx context.Context, query, passage string) (float64, error)
+	unscored atomic.Int64
 }
+
+// Unscored counts passages ranked as unrelated because the model never gave a
+// usable score. A high count means the ranking is not the model's.
+func (r *Reranker) Unscored() int64 { return r.unscored.Load() }
 
 // NewReranker scores chunks with an LLM on the chat endpoint.
 func NewReranker(client *llm.Client) *Reranker {
@@ -54,6 +63,14 @@ func (r *Reranker) Rerank(ctx context.Context, query string, hits []SearchResult
 	scores := make([]float64, len(hits))
 	for i, h := range hits {
 		s, err := r.score(ctx, query, h.Content)
+		if errors.Is(err, errNoScore) {
+			// Small models reply with nothing now and then: ask once more.
+			s, err = r.score(ctx, query, h.Content)
+		}
+		if errors.Is(err, errNoScore) {
+			r.unscored.Add(1)
+			s, err = 0, nil
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -86,11 +103,11 @@ var scoreRE = regexp.MustCompile(`\d+`)
 func parseScore(reply string) (float64, error) {
 	m := scoreRE.FindString(reply)
 	if m == "" {
-		return 0, fmt.Errorf("no score in reply %q", reply)
+		return 0, fmt.Errorf("%w in reply %q", errNoScore, reply)
 	}
 	n, err := strconv.Atoi(m)
 	if err != nil || n > 10 {
-		return 0, fmt.Errorf("score out of range in reply %q", reply)
+		return 0, fmt.Errorf("%w: out of range in reply %q", errNoScore, reply)
 	}
 	return float64(n), nil
 }

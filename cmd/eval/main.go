@@ -204,6 +204,9 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
+	if reranker != nil {
+		fmt.Printf("Reranker: %d passages had no usable score after a retry.\n\n", reranker.Unscored())
+	}
 	cur := Baseline{
 		Metrics: score(cases, outs), K: o.k, MinScore: o.minScore, Model: cfg.EmbeddingModel,
 		Scheme: embedder.Scheme(), QueryPrefix: cfg.EmbeddingQueryPrefix, Cases: len(cases),
