@@ -1,4 +1,4 @@
-# godocs-rag
+# go-docs-rag
 
 **Go stdlib docs RAG with an eval-gated CI.**
 
