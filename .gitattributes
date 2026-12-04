@@ -3,3 +3,4 @@
 corpus/** text eol=lf
 eval/** text eol=lf
 
+graphify-out/graph.json merge=graphify
