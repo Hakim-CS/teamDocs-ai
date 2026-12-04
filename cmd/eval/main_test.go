@@ -98,7 +98,11 @@ func TestSliceScoresOnlyItsKind(t *testing.T) {
 
 func TestLoadCasesKindNeedsASource(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "g.jsonl")
-	write := func(s string) { os.WriteFile(path, []byte(s+"\n"), 0o644) }
+	write := func(s string) {
+		if err := os.WriteFile(path, []byte(s+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	write(`{"q":"a","source":"x.txt","contains":"x","kind":"identifier"}`)
 	if cs, err := loadCases(path); err != nil || cs[0].Kind != kindIdentifier {

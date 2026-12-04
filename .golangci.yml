@@ -1,0 +1,15 @@
+version: "2"
+
+linters:
+  # errcheck, govet, ineffassign, staticcheck and unused.
+  default: standard
+  settings:
+    errcheck:
+      exclude-functions:
+        # Deferred right after Begin: after Commit it is a no-op, and on an
+        # error path the first error is the one worth returning.
+        - (github.com/jackc/pgx/v5.Tx).Rollback
+  exclusions:
+    presets:
+      # Unchecked errors from Close and from fmt.Fprint* to a writer.
+      - std-error-handling

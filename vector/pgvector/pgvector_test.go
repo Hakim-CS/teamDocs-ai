@@ -29,6 +29,19 @@ func openTest(t *testing.T) *Store {
 	return s
 }
 
+// cleanupSource deletes the sources' rows when the test ends, and fails
+// the test if it can't, so no test leaves rows behind for the next run.
+func cleanupSource(t *testing.T, s *Store, sources ...string) {
+	t.Helper()
+	t.Cleanup(func() {
+		for _, src := range sources {
+			if err := s.ReplaceSource(context.Background(), src, nil); err != nil {
+				t.Errorf("clean up %s: %v", src, err)
+			}
+		}
+	})
+}
+
 func doc(id, source string, dim int) vector.Document {
 	v := make([]float32, dim)
 	v[0] = 1
@@ -50,7 +63,7 @@ func TestReplaceSourceIsAtomic(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
 	const src = "__test_replace__.txt"
-	t.Cleanup(func() { s.ReplaceSource(ctx, src, nil) })
+	cleanupSource(t, s, src)
 
 	if err := s.ReplaceSource(ctx, src, []vector.Document{doc(src+"#0", src, testDim), doc(src+"#1", src, testDim)}); err != nil {
 		t.Fatal(err)
@@ -80,7 +93,7 @@ func TestEmbedSchemesCountsRows(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
 	const src = "__test_scheme__.txt"
-	t.Cleanup(func() { s.ReplaceSource(ctx, src, nil) })
+	cleanupSource(t, s, src)
 	d0, d1 := doc(src+"#0", src, testDim), doc(src+"#1", src, testDim)
 	d0.Metadata["embed_scheme"] = "__scheme__"
 	d1.Metadata["embed_scheme"] = "__scheme__"
@@ -122,7 +135,7 @@ func TestQueryExactReturnsTrueNearestNeighbours(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
 	const src = "__test_exact__.txt"
-	t.Cleanup(func() { s.ReplaceSource(ctx, src, nil) })
+	cleanupSource(t, s, src)
 
 	var docs []vector.Document
 	for i := 12; i >= 1; i-- { // inserted far-to-near, so insertion order is no help
@@ -190,10 +203,7 @@ func TestSourceVersionsReportsEachSource(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
 	const same, mixed = "__test_versions_same__.txt", "__test_versions_mixed__.txt"
-	t.Cleanup(func() {
-		s.ReplaceSource(ctx, same, nil)
-		s.ReplaceSource(ctx, mixed, nil)
-	})
+	cleanupSource(t, s, same, mixed)
 	versioned := func(id, source, scheme, hash string) vector.Document {
 		d := doc(id, source, testDim)
 		d.Metadata["embed_scheme"] = scheme

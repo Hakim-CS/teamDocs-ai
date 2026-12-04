@@ -28,11 +28,15 @@ func TestEmbedBatchesAndPreservesOrder(t *testing.T) {
 		var data []map[string]any
 		for i := len(req.Input) - 1; i >= 0; i-- {
 			var n float64
-			fmt.Sscan(req.Input[i], &n)
+			if _, err := fmt.Sscan(req.Input[i], &n); err != nil {
+				t.Errorf("input %q is not a number: %v", req.Input[i], err)
+			}
 			data = append(data, map[string]any{"object": "embedding", "index": i, "embedding": []float64{n}})
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data, "model": "m"})
+		if err := json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data, "model": "m"}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer srv.Close()
 
@@ -70,7 +74,9 @@ func TestEmbedAddsTaskPrefixes(t *testing.T) {
 			data[i] = map[string]any{"object": "embedding", "index": i, "embedding": []float64{0}}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data, "model": "m"})
+		if err := json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data, "model": "m"}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer srv.Close()
 
