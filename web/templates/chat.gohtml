@@ -17,6 +17,7 @@
     <div id="log" class="flex-1 space-y-3 overflow-y-auto rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200"></div>
 
     <form id="form" class="mt-4 flex gap-2">
+      {{if .UploadEnabled}}
       <input type="file" id="file" accept=".txt,.md,.markdown,text/plain,text/markdown" class="hidden">
       <button
         type="button"
@@ -29,6 +30,8 @@
           <path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
         </svg>
       </button>
+      {{end}}
+      {{if .ImageUploadEnabled}}
       <button
         type="button"
         id="attachImage"
@@ -42,6 +45,7 @@
           <polyline points="21 15 16 10 5 21"/>
         </svg>
       </button>
+      {{end}}
       <input
         type="text"
         id="input"
@@ -58,6 +62,7 @@
     </form>
   </div>
 
+  {{if .ImageUploadEnabled}}
   <dialog id="imageDialog" class="rounded-2xl p-0 backdrop:bg-slate-900/40">
     <form id="imageForm" class="flex w-[28rem] max-w-[90vw] flex-col gap-3 p-5">
       <h2 class="text-base font-semibold text-slate-900">Add an image</h2>
@@ -105,6 +110,7 @@
       </div>
     </form>
   </dialog>
+  {{end}}
 
 <script>
   const log = document.getElementById("log");
@@ -215,17 +221,18 @@
     return { row, bubble };
   }
 
-  attach.addEventListener("click", () => fileInput.click());
+  // Upload controls are only rendered when uploads work from this page.
+  attach?.addEventListener("click", () => fileInput.click());
 
   // Image upload — opens a small dialog so the user can pick an image
   // and write a description in one step. The description is what gets
   // embedded; the image itself is just stored for later display.
-  attachImage.addEventListener("click", () => {
+  attachImage?.addEventListener("click", () => {
     imageForm.reset();
     imageDialog.showModal();
     imageDescription.focus();
   });
-  imageCancel.addEventListener("click", () => imageDialog.close());
+  imageCancel?.addEventListener("click", () => imageDialog.close());
 
   // Auto-caption — only present when the server has a VISION_MODEL
   // configured. Sends the chosen image to /api/caption and pre-fills
@@ -264,7 +271,7 @@
     });
   }
 
-  imageForm.addEventListener("submit", async (e) => {
+  imageForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const file = imageFile.files && imageFile.files[0];
     const description = imageDescription.value.trim();
@@ -303,7 +310,7 @@
     }
   });
 
-  fileInput.addEventListener("change", async () => {
+  fileInput?.addEventListener("change", async () => {
     const file = fileInput.files && fileInput.files[0];
     if (!file) return;
     // Reset so picking the same file twice still fires "change".

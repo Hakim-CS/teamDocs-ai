@@ -548,11 +548,22 @@ func validateHistory(msgs []llm.Message) error {
 	return nil
 }
 
+// pageCanUpload reports whether the chat page's upload buttons would
+// work. The page never sends UPLOAD_API_KEY, so with a key set, or on a
+// non-loopback bind without one, every upload from it would fail.
+func (s *Server) pageCanUpload() bool {
+	return s.store != nil && s.uploadKey == "" && s.uploadLocal
+}
+
 func (s *Server) handleChatPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	upload := s.pageCanUpload()
+	images := upload && s.imagesDir != ""
 	if err := s.tpl.ExecuteTemplate(w, "chat.gohtml", map[string]any{
-		"Title":          s.title,
-		"CaptionEnabled": s.client.HasVision(),
+		"Title":              s.title,
+		"UploadEnabled":      upload,
+		"ImageUploadEnabled": images,
+		"CaptionEnabled":     images && s.client.HasVision(),
 	}); err != nil {
 		log.Printf("[web] template error:  %v", err)
 	}

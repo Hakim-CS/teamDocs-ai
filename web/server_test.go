@@ -453,3 +453,41 @@ func TestImagesDirectoryListingDisabled(t *testing.T) {
 		t.Fatalf("status = %d, want 404", w.Code)
 	}
 }
+
+// The page shows only the upload controls that would work from it: it
+// never sends UPLOAD_API_KEY, so a key, a non-loopback bind or a missing
+// store hides them all, and image upload also needs IMAGES_DIR.
+func TestChatPageShowsOnlyWorkingUploadControls(t *testing.T) {
+	images := t.TempDir()
+	cases := []struct {
+		name             string
+		opts             Options
+		noStore          bool
+		text, image, cap bool
+	}{
+		{"loopback, no key", Options{HTTPAddr: "127.0.0.1:8080", ImagesDir: images}, false, true, true, true},
+		{"no images dir", Options{HTTPAddr: "127.0.0.1:8080"}, false, true, false, false},
+		{"public bind", Options{HTTPAddr: "0.0.0.0:8080", ImagesDir: images}, false, false, false, false},
+		{"key set", Options{HTTPAddr: "127.0.0.1:8080", ImagesDir: images, UploadAPIKey: "k"}, false, false, false, false},
+		{"no store", Options{HTTPAddr: "127.0.0.1:8080", ImagesDir: images}, true, false, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if !c.noStore {
+				c.opts.Store = newMemStore()
+			}
+			s := newTestServer(t, "", c.opts)
+			rec := httptest.NewRecorder()
+			s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/chat", nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET /chat = %d", rec.Code)
+			}
+			body := rec.Body.String()
+			for id, want := range map[string]bool{"attach": c.text, "attachImage": c.image, "autoCaption": c.cap} {
+				if got := strings.Contains(body, `id="`+id+`"`); got != want {
+					t.Errorf("%s shown = %v, want %v", id, got, want)
+				}
+			}
+		})
+	}
+}
