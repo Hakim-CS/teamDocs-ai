@@ -69,13 +69,16 @@ func Run(parent context.Context, cfg config.Config) error {
 		Store:            store,
 		ProcessedDir:     cfg.ProcessedDir,
 		ImagesDir:        cfg.ImageDir,
-		Ready:            store != nil,
+		HTTPAddr:         cfg.HTTPAddr,
+		UploadAPIKey:     cfg.UploadAPIKey,
+		ChatTimeout:      cfg.ChatTimeout,
+		RateLimitPerMin:  cfg.RateLimitPerMin,
 	})
 	if err != nil {
 		logger.Printf("web server disabled: %v", err)
 	} else {
 		wg.Go(func() {
-			if err := srv.Run(ctx, cfg.HTTPAddr); err != nil && ctx.Err() == nil {
+			if err := srv.Run(ctx); err != nil && ctx.Err() == nil {
 				logger.Printf("web server stopped: %v", err)
 			}
 		})

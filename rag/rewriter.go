@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/Hakim-CS/go-docs-rag/llm"
 	"strings"
+	"time"
 )
 
 const rewriteSystemPrompt = `You rewrite the user's latest message into a standalone search query.
@@ -18,12 +19,18 @@ If the latest user message already stands on its own with no references to prior
 
 Output only the query. No preamble, no quotes, no explanation.`
 
+// rewriteTimeout bounds the rewrite call. A slow model must not hold up
+// retrieval: on timeout (as on any error) Retriever.buildQuery searches
+// with the last user message instead.
+const rewriteTimeout = 15 * time.Second
+
 type Rewriter struct {
-	client *llm.Client
+	client  *llm.Client
+	timeout time.Duration
 }
 
 func NewRewriter(client *llm.Client) *Rewriter {
-	return &Rewriter{client: client}
+	return &Rewriter{client: client, timeout: rewriteTimeout}
 }
 
 func (r *Rewriter) Rewrite(ctx context.Context, history []llm.Message) (string, error) {
@@ -41,6 +48,8 @@ func (r *Rewriter) Rewrite(ctx context.Context, history []llm.Message) (string, 
 		{Role: "user", Content: formatConversation(history)},
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
 	reply, err := r.client.ChatStream(ctx, msgs, nil)
 	if err != nil {
 		return "", fmt.Errorf("rewrite call: %w", err)

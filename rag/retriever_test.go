@@ -22,7 +22,8 @@ func (stubStore) ReplaceSource(context.Context, string, []vector.Document) error
 func (s stubStore) Query(context.Context, []float32, int) ([]vector.Result, error) {
 	return s.hits, nil
 }
-func (stubStore) Close() error { return nil }
+func (stubStore) Ping(context.Context) error { return nil }
+func (stubStore) Close() error               { return nil }
 
 func hit(id string, score float32) vector.Result {
 	return vector.Result{Document: vector.Document{ID: id}, Score: score}

@@ -48,15 +48,15 @@ func ProcessFile(ctx context.Context, path string, opts Options, embedder llm.Em
 	return ProcessContent(ctx, filepath.Base(path), raw, opts, embedder, store)
 }
 
-// ProcessContent ingests an in-memory document under the basename of
-// source and returns the number of chunks stored. Re-ingesting the same
-// source replaces its previous chunks atomically.
+// ProcessContent ingests an in-memory document under source, used as
+// given, and returns the number of chunks stored. Re-ingesting the same
+// source replaces its previous chunks atomically. Watched files use their
+// base name; web uploads use an "upload/" prefix so they can't replace one.
 func ProcessContent(ctx context.Context, source string, content []byte, opts Options, embedder llm.Embedder, store vector.Store) (int, error) {
-	base := filepath.Base(source)
-	if !IsSupported(base) {
-		return 0, fmt.Errorf("unsupported format: %s", filepath.Ext(base))
+	if !IsSupported(source) {
+		return 0, fmt.Errorf("unsupported format: %s", filepath.Ext(source))
 	}
-	return index(ctx, base, string(content), nil, opts, embedder, store)
+	return index(ctx, source, string(content), nil, opts, embedder, store)
 }
 
 // index is the shared chunk → embed → replace pipeline for text and

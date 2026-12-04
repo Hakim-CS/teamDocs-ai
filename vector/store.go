@@ -34,5 +34,8 @@ type Store interface {
 	// Query returns the topK documents nearest to embedding.
 	Query(ctx context.Context, embedding []float32, topK int) ([]Result, error)
 
+	// Ping checks that the backend is reachable now (used by /readyz).
+	Ping(ctx context.Context) error
+
 	Close() error
 }

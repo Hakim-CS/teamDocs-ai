@@ -172,3 +172,14 @@ func TestConnectionsSearchWiderThanPgvectorDefault(t *testing.T) {
 		t.Fatalf("hnsw.ef_search = %s, want %s", got, want)
 	}
 }
+
+func TestPingReachesTheDatabase(t *testing.T) {
+	s := openTest(t)
+	if err := s.Ping(context.Background()); err != nil {
+		t.Fatalf("Ping: %v", err)
+	}
+	s.Close()
+	if err := s.Ping(context.Background()); err == nil {
+		t.Fatal("Ping on a closed pool succeeded")
+	}
+}

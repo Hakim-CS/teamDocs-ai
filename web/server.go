@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -14,6 +16,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,12 +25,16 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/httprate"
 )
 
 //go:embed templates/*.gohtml
 var templatesFS embed.FS
 
 const maxUploadBytes = 10 << 20
+
+// readyTimeout bounds the store ping behind /readyz.
+const readyTimeout = 2 * time.Second
 
 type uploadResponse struct {
 	Source string `json:"source"`
@@ -41,12 +48,23 @@ type Options struct {
 	Store            vector.Store
 	ProcessedDir     string
 	ImagesDir        string
-	Ready            bool
+	// HTTPAddr is the listen address. Without an UploadAPIKey, uploads
+	// are only accepted when it is a loopback address.
+	HTTPAddr string
+	// UploadAPIKey, when set, must be sent as "Authorization: Bearer <key>"
+	// to the upload and caption routes.
+	UploadAPIKey string
+	// ChatTimeout bounds one chat request (retrieval and stream); 0 means
+	// no limit.
+	ChatTimeout time.Duration
+	// RateLimitPerMin is the per-IP request budget for the chat and upload
+	// routes together; 0 disables the limit.
+	RateLimitPerMin int
 }
 
 type Server struct {
 	client       *llm.Client
-	embedder     *llm.Client
+	embedder     llm.Embedder
 	retriever    *rag.Retriever
 	store        vector.Store
 	processedDir string
@@ -54,10 +72,14 @@ type Server struct {
 	tpl          *template.Template
 	system       string
 	title        string
-	ready        bool
+	addr         string
+	uploadKey    string
+	uploadLocal  bool
+	chatTimeout  time.Duration
+	ratePerMin   int
 }
 
-func New(client, embedder *llm.Client, retriever *rag.Retriever, opts Options) (*Server, error) {
+func New(client *llm.Client, embedder llm.Embedder, retriever *rag.Retriever, opts Options) (*Server, error) {
 	tpl, err := template.ParseFS(templatesFS, "templates/*.gohtml")
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
@@ -78,7 +100,11 @@ func New(client, embedder *llm.Client, retriever *rag.Retriever, opts Options) (
 		tpl:          tpl,
 		system:       readSystemPrompt(opts.SystemPromptFile),
 		title:        title,
-		ready:        opts.Ready,
+		addr:         opts.HTTPAddr,
+		uploadKey:    opts.UploadAPIKey,
+		uploadLocal:  isLoopbackAddr(opts.HTTPAddr),
+		chatTimeout:  opts.ChatTimeout,
+		ratePerMin:   opts.RateLimitPerMin,
 	}, nil
 }
 
@@ -90,23 +116,91 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/chat", s.handleChatPage)
 
 	r.Group(func(r chi.Router) {
-		r.Use(InjectionDefense)
-		r.Post("/api/chat/stream", s.handleChatStream)
-		r.Post("/api/upload", s.handleUpload)
-		if s.imagesDir != "" {
-			r.Post("/api/upload/image", s.handleUploadImage)
+		if s.ratePerMin > 0 {
+			r.Use(limitByClientIP(s.ratePerMin))
 		}
+		r.With(InjectionDefense).Post("/api/chat/stream", s.handleChatStream)
+
+		r.Group(func(r chi.Router) {
+			r.Use(s.requireUploadAuth)
+			r.With(InjectionDefense).Post("/api/upload", s.handleUpload)
+			if s.imagesDir != "" {
+				r.With(InjectionDefense).Post("/api/upload/image", s.handleUploadImage)
+			}
+			if s.client.HasVision() {
+				r.Post("/api/caption", s.handleCaption)
+			}
+		})
 	})
 
 	if s.imagesDir != "" {
 		r.Handle("/images/*", http.StripPrefix("/images", noDirListing(http.FileServer(http.Dir(s.imagesDir)))))
 	}
 
-	if s.client.HasVision() {
-		r.Post("/api/caption", s.handleCaption)
-	}
-
 	return r
+}
+
+// limitByClientIP allows perMin requests per minute per client IP, counted
+// across every route it wraps. The key is the TCP peer (RemoteAddr), not
+// X-Forwarded-For, which a client can forge. Behind a reverse proxy every
+// client would share the proxy's budget.
+func limitByClientIP(perMin int) func(http.Handler) http.Handler {
+	return httprate.LimitBy(perMin, time.Minute, func(r *http.Request) (string, error) {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			host = r.RemoteAddr
+		}
+		return httprate.CanonicalizeIP(host), nil
+	})
+}
+
+// requireUploadAuth guards the routes that write to the index or spend
+// model calls on an uploaded file. With a key, the request must carry it
+// as a bearer token. Without one, they only work when the server listens
+// on loopback, so a public bind never exposes unauthenticated uploads.
+func (s *Server) requireUploadAuth(next http.Handler) http.Handler {
+	want := sha256.Sum256([]byte(s.uploadKey))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.uploadKey == "" {
+			if !s.uploadLocal {
+				http.Error(w, "uploads are disabled: set UPLOAD_API_KEY or bind HTTP_ADDR to 127.0.0.1", http.StatusServiceUnavailable)
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		// Comparing hashes keeps the comparison constant-time even when
+		// the lengths differ.
+		got := sha256.Sum256([]byte(token))
+		if !ok || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isLoopbackAddr reports whether a listen address only accepts local
+// connections. ":8080" and "0.0.0.0:8080" listen on every interface.
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// serverError logs err and sends only msg, so internal details (paths,
+// database and upstream errors) stay in the server log.
+func serverError(w http.ResponseWriter, r *http.Request, err error, msg string) {
+	log.Printf("[web] %s %s: %s: %v", r.Method, r.URL.Path, msg, err)
+	http.Error(w, msg, http.StatusInternalServerError)
 }
 
 // noDirListing 404s directory paths so the images directory can't be
@@ -127,11 +221,19 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	_, _ = io.WriteString(w, `{"status":"ok"}`)
 }
 
-func (s *Server) handleReady(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if !s.ready {
+	if s.store == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = io.WriteString(w, `{"status":"not_ready","reason":"vector store unavailable"}`)
+		_, _ = io.WriteString(w, `{"status":"not_ready","reason":"no vector store configured"}`)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
+	defer cancel()
+	if err := s.store.Ping(ctx); err != nil {
+		log.Printf("[web] readiness: vector store ping: %v", err)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, `{"status":"not_ready","reason":"vector store unreachable"}`)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -145,7 +247,7 @@ type captionResponse struct {
 func (s *Server) handleCaption(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
-		http.Error(w, "upload too large or malformed: "+err.Error(), http.StatusBadRequest)
+		rejectBody(w, r, err, "malformed multipart form")
 		return
 	}
 
@@ -163,7 +265,7 @@ func (s *Server) handleCaption(w http.ResponseWriter, r *http.Request) {
 
 	content, err := io.ReadAll(file)
 	if err != nil {
-		http.Error(w, "read upload: "+err.Error(), http.StatusBadRequest)
+		rejectBody(w, r, err, "could not read upload")
 		return
 	}
 
@@ -200,7 +302,7 @@ func (s *Server) handleUploadImage(w http.ResponseWriter, r *http.Request) {
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
-		http.Error(w, "upload too large or malformed: "+err.Error(), http.StatusBadRequest)
+		rejectBody(w, r, err, "malformed multipart form")
 		return
 	}
 
@@ -225,28 +327,27 @@ func (s *Server) handleUploadImage(w http.ResponseWriter, r *http.Request) {
 
 	content, err := io.ReadAll(file)
 	if err != nil {
-		http.Error(w, "read upload: "+err.Error(), http.StatusBadRequest)
+		rejectBody(w, r, err, "could not read upload")
 		return
 	}
 
 	saved := fmt.Sprintf("%d-%s", time.Now().UnixNano(), safeFileName(original))
 
 	if err := os.MkdirAll(s.imagesDir, 0o755); err != nil {
-		http.Error(w, "mkdir images dir: "+err.Error(), http.StatusInternalServerError)
+		serverError(w, r, err, "could not store image")
 		return
 	}
 
 	dest := filepath.Join(s.imagesDir, saved)
 	if err := os.WriteFile(dest, content, 0o644); err != nil {
-		http.Error(w, "write image: "+err.Error(), http.StatusInternalServerError)
+		serverError(w, r, err, "could not store image")
 		return
 	}
 
 	chunks, err := ingest.ProcessImage(r.Context(), saved, description, ingest.Options{}, s.embedder, s.store)
 	if err != nil {
 		_ = os.Remove(dest)
-		log.Printf("[web] image ingest failed for %q: %v", saved, err)
-		http.Error(w, "ingest failed: "+err.Error(), http.StatusInternalServerError)
+		serverError(w, r, fmt.Errorf("%s: %w", saved, err), "ingest failed")
 		return
 	}
 
@@ -294,13 +395,13 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 
 	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
-		http.Error(w, "upload too large or malformed: "+err.Error(), http.StatusBadRequest)
+		rejectBody(w, r, err, "malformed multipart form")
 		return
 	}
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		http.Error(w, "missing 'file' field: "+err.Error(), http.StatusBadRequest)
+		http.Error(w, "missing 'file' field", http.StatusBadRequest)
 		return
 	}
 	defer file.Close()
@@ -313,21 +414,24 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	content, err := io.ReadAll(file)
 	if err != nil {
-		http.Error(w, "read upload: "+err.Error(), http.StatusBadRequest)
+		rejectBody(w, r, err, "could not read upload")
 		return
 	}
 
-	chunks, err := ingest.ProcessContent(r.Context(), name, content, ingest.Options{}, s.embedder, s.store)
+	// Corpus and watched files are stored under their bare file name, so
+	// an "upload/" source can never replace one, in the index or in the
+	// processed directory.
+	source := fmt.Sprintf("upload/%d-%s", time.Now().UnixNano(), safeFileName(name))
+	chunks, err := ingest.ProcessContent(r.Context(), source, content, ingest.Options{}, s.embedder, s.store)
 	if err != nil {
-		log.Printf("[web] upload ingest failed for %q: %v", name, err)
-		http.Error(w, "ingest failed: "+err.Error(), http.StatusInternalServerError)
+		serverError(w, r, fmt.Errorf("%s: %w", source, err), "ingest failed")
 		return
 	}
 
 	if s.processedDir != "" {
-		dest := filepath.Join(s.processedDir, name)
-		if err := os.MkdirAll(s.processedDir, 0o755); err != nil {
-			log.Printf("[web] mkdir %s: %v", s.processedDir, err)
+		dest := filepath.Join(s.processedDir, filepath.FromSlash(source))
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			log.Printf("[web] mkdir %s: %v", filepath.Dir(dest), err)
 		} else if err := os.WriteFile(dest, content, 0o644); err != nil {
 			log.Printf("[web] archive %s: %v", dest, err)
 		}
@@ -335,7 +439,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(uploadResponse{
-		Source: name,
+		Source: source,
 		Bytes:  len(content),
 		Chunks: chunks,
 	})
@@ -349,9 +453,21 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The handler repeats InjectionDefense's checks so a request that
+	// skips the middleware can't skip them: JSON only, at most 1 MB,
+	// parsed the same way (json.Unmarshal rejects trailing data).
+	if mediaType(r) != "application/json" {
+		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBodyBytes))
+	if err != nil {
+		rejectBody(w, r, err, "could not read request body")
+		return
+	}
 	var req chatRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid json: "+err.Error(), http.StatusBadRequest)
+	if err := json.Unmarshal(body, &req); err != nil {
+		rejectBody(w, r, err, "invalid JSON body")
 		return
 	}
 
@@ -365,9 +481,16 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		history = append([]llm.Message{{Role: "system", Content: s.system}}, history...)
 	}
 
+	ctx := r.Context()
+	if s.chatTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.chatTimeout)
+		defer cancel()
+	}
+
 	turn := history
 	if s.retriever != nil {
-		ctxText, err := s.retriever.Retrieve(r.Context(), history)
+		ctxText, err := s.retriever.Retrieve(ctx, history)
 		if err != nil {
 			log.Printf("[web] retrieval error: %v", err)
 		} else {
@@ -389,12 +512,17 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 	}
 
-	_, err := s.client.ChatStream(r.Context(), turn, func(delta string) {
+	_, err = s.client.ChatStream(ctx, turn, func(delta string) {
 		enc, _ := json.Marshal(delta)
 		send("delta", string(enc))
 	})
 	if err != nil {
-		enc, _ := json.Marshal(err.Error())
+		log.Printf("[web] chat stream: %v", err)
+		msg := "the model request failed"
+		if errors.Is(err, context.DeadlineExceeded) {
+			msg = "the request timed out"
+		}
+		enc, _ := json.Marshal(msg)
 		send("error", string(enc))
 		return
 	}
@@ -430,12 +558,11 @@ func (s *Server) handleChatPage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) Run(ctx context.Context, addr string) error {
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           s.Routes(),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+// Run serves on Options.HTTPAddr until ctx is cancelled. The address
+// comes from Options, not a parameter, because the upload guard decides
+// from it whether uploads without a key are safe.
+func (s *Server) Run(ctx context.Context) error {
+	srv := newHTTPServer(s.addr, s.Routes())
 
 	// Buffered so the goroutine can always deliver and exit, whichever
 	// select branch runs.
@@ -449,6 +576,17 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 		return srv.Shutdown(shutdownCtx)
 	case err := <-errCh:
 		return err
+	}
+}
+
+// newHTTPServer sets no WriteTimeout: it would cut off long SSE answers.
+// ChatTimeout bounds those instead.
+func newHTTPServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -54,6 +55,16 @@ type Config struct {
 	HTTPAddr     string
 	ImageDir     string
 	VisionModel  string
+
+	// UploadAPIKey, when set, is required as "Authorization: Bearer <key>"
+	// on the upload and caption routes. When empty those routes only work
+	// if HTTPAddr is a loopback address.
+	UploadAPIKey string
+	// ChatTimeout bounds one chat request: retrieval plus the whole stream.
+	ChatTimeout time.Duration
+	// RateLimitPerMin is the request budget per client IP per minute,
+	// shared by the chat and upload routes.
+	RateLimitPerMin int
 }
 
 // DefaultMinScore was chosen from the eval run recorded in
@@ -78,6 +89,10 @@ func (c Config) Validate() error {
 		return errors.New("HTTP_ADDR must not be empty")
 	case c.IngestDir == c.ProcessedDir:
 		return errors.New("INGEST_DIR and PROCESSED_DIR must differ")
+	case c.ChatTimeout <= 0:
+		return errors.New("CHAT_TIMEOUT must be a positive duration, e.g. 120s")
+	case c.RateLimitPerMin <= 0:
+		return errors.New("RATE_LIMIT_PER_MIN must be greater than zero")
 	}
 	return nil
 }
@@ -105,6 +120,9 @@ func Load() Config {
 		HTTPAddr:                envOr("HTTP_ADDR", "127.0.0.1:8080"),
 		ImageDir:                envOr("IMAGES_DIR", "./documents/images"),
 		VisionModel:             os.Getenv("VISION_MODEL"),
+		UploadAPIKey:            os.Getenv("UPLOAD_API_KEY"),
+		ChatTimeout:             durationOr(os.Getenv("CHAT_TIMEOUT"), 120*time.Second),
+		RateLimitPerMin:         atoiOr(os.Getenv("RATE_LIMIT_PER_MIN"), 30),
 	}
 
 	// Reuse the chat endpoint for embeddings unless one is set. The chat
@@ -141,4 +159,14 @@ func floatOr(s string, fallback float64) float64 {
 		return fallback
 	}
 	return f
+}
+
+// durationOr parses s as a Go duration ("90s", "2m"), returning fallback
+// when s is empty or invalid.
+func durationOr(s string, fallback time.Duration) time.Duration {
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return fallback
+	}
+	return d
 }

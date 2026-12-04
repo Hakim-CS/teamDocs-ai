@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"github.com/Hakim-CS/go-docs-rag/ingest"
 	"io"
 	"log"
@@ -56,38 +57,63 @@ func scanForInjection(s string) string {
 	return ""
 }
 
+// InjectionDefense scans chat messages and uploaded text for known
+// prompt-injection phrases. A body it cannot read is rejected, never passed
+// on unscanned: otherwise another Content-Type, a malformed form or JSON
+// the handler parses differently would skip the scan.
 func InjectionDefense(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		switch mt {
+		switch mediaType(r) {
 		case "application/json":
 			inspectJSON(w, r, next)
 		case "multipart/form-data":
 			inspectMultiPart(w, r, next)
 		default:
-			next.ServeHTTP(w, r)
+			http.Error(w, "Content-Type must be application/json or multipart/form-data", http.StatusUnsupportedMediaType)
 		}
 	})
 }
 
+func mediaType(r *http.Request) string {
+	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return mt
+}
+
+// rejectBody answers a body that could not be read or parsed: 413 when it
+// hit the size limit, otherwise 400 with msg. The parser's error is only
+// logged.
+func rejectBody(w http.ResponseWriter, r *http.Request, err error, msg string) {
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	log.Printf("[web] %s %s: %s: %v", r.Method, r.URL.Path, msg, err)
+	http.Error(w, msg, http.StatusBadRequest)
+}
+
+// inspectJSON parses the body exactly as handleChatStream does
+// (json.Unmarshal, which rejects trailing data), so both see the same
+// messages.
 func inspectJSON(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBodyBytes))
 	if err != nil {
-		http.Error(w, "read body: "+err.Error(), http.StatusBadRequest)
+		rejectBody(w, r, err, "could not read request body")
 		return
 	}
 
 	var req chatRequest
-	if jsonErr := json.Unmarshal(body, &req); jsonErr == nil {
-		for _, m := range req.Messages {
-			if m.Role != "user" {
-				continue
-			}
-			if hit := scanForInjection(m.Content); hit != "" {
-				log.Printf("[web-defense] blocked chat request: pattern=%q route=%s", hit, r.URL.Path)
-				http.Error(w, "request rejected by injection-defense filter", http.StatusBadRequest)
-				return
-			}
+	if err := json.Unmarshal(body, &req); err != nil {
+		rejectBody(w, r, err, "invalid JSON body")
+		return
+	}
+	for _, m := range req.Messages {
+		if m.Role != "user" {
+			continue
+		}
+		if hit := scanForInjection(m.Content); hit != "" {
+			log.Printf("[web-defense] blocked chat request: pattern=%q route=%s", hit, r.URL.Path)
+			http.Error(w, "request rejected by injection-defense filter", http.StatusBadRequest)
+			return
 		}
 	}
 
@@ -98,7 +124,7 @@ func inspectJSON(w http.ResponseWriter, r *http.Request, next http.Handler) {
 func inspectMultiPart(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxMultipartBytes)
 	if err := r.ParseMultipartForm(maxMultipartBytes); err != nil {
-		next.ServeHTTP(w, r)
+		rejectBody(w, r, err, "malformed multipart form")
 		return
 	}
 
