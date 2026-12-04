@@ -215,6 +215,40 @@ func topByCosine(ctx context.Context, q querier, embedding []float32, topK int) 
 	return results, rows.Err()
 }
 
+// SourceVersions groups rows by source, scheme and hash. ReplaceSource
+// writes a source's chunks together, so more than one group per source
+// only comes from rows written outside it; such a source is left out.
+func (s *Store) SourceVersions(ctx context.Context) (map[string]vector.SourceVersion, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT metadata->>'source',
+		       coalesce(metadata->>'embed_scheme', ''),
+		       coalesce(metadata->>'content_sha256', '')
+		FROM documents
+		WHERE metadata->>'source' IS NOT NULL
+		GROUP BY 1, 2, 3`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	versions := map[string]vector.SourceVersion{}
+	mixed := map[string]bool{}
+	for rows.Next() {
+		var src string
+		var v vector.SourceVersion
+		if err := rows.Scan(&src, &v.EmbedScheme, &v.ContentSHA256); err != nil {
+			return nil, err
+		}
+		if _, seen := versions[src]; seen {
+			mixed[src] = true
+		}
+		versions[src] = v
+	}
+	for src := range mixed {
+		delete(versions, src)
+	}
+	return versions, rows.Err()
+}
+
 // CheckScheme reports an error when stored chunks were embedded with a
 // scheme other than want. Mixing schemes doesn't fail loudly: queries
 // still return results, just worse ones.

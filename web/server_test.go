@@ -44,6 +44,10 @@ func (m *memStore) ReplaceSource(_ context.Context, source string, docs []vector
 
 func (m *memStore) Query(context.Context, []float32, int) ([]vector.Result, error) { return nil, nil }
 
+func (m *memStore) SourceVersions(context.Context) (map[string]vector.SourceVersion, error) {
+	return nil, nil
+}
+
 func (m *memStore) Ping(ctx context.Context) error {
 	m.pingCtx = ctx
 	return m.pingErr

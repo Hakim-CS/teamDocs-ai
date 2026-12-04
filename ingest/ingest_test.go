@@ -23,6 +23,9 @@ func (s *recordingStore) ReplaceSource(_ context.Context, _ string, docs []vecto
 func (s *recordingStore) Query(context.Context, []float32, int) ([]vector.Result, error) {
 	return nil, nil
 }
+func (s *recordingStore) SourceVersions(context.Context) (map[string]vector.SourceVersion, error) {
+	return nil, nil
+}
 func (s *recordingStore) Ping(context.Context) error { return nil }
 func (s *recordingStore) Close() error               { return nil }
 

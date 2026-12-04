@@ -13,6 +13,7 @@
 | `EVAL_DATABASE_URL` | Eval database (truncated on every run). |
 | `SYSTEM_PROMPT_FILE` | System prompt, default `prompts/system-custom.md`. |
 | `INGEST_DIR`, `PROCESSED_DIR`, `IMAGES_DIR` | Watched folder, archive folder, uploaded images. |
+| `SEED_DIR` | Folder indexed at startup, for example `./corpus`. Its files are not moved. A file is skipped when the index already holds it with the same embedding scheme and the same content (SHA-256), so a restart only embeds what changed. Subfolders are ignored. Must differ from `INGEST_DIR`. Default empty (off). |
 | `HTTP_ADDR` | Web server address (default `127.0.0.1:8080`). |
 | `RAG_MODE` | `repl` (default): terminal chat plus the web server and watcher. `serve`: only the web server and watcher, until SIGINT or SIGTERM; the process exits with an error if the server cannot listen. The `-serve` flag does the same. |
 | `VISION_MODEL` | Optional model for `/api/caption`. |

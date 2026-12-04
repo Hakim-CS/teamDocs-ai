@@ -6,6 +6,7 @@ package config
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -56,6 +57,10 @@ type Config struct {
 	ImageDir     string
 	VisionModel  string
 
+	// SeedDir, when set, is indexed at startup without moving its files;
+	// unchanged files are skipped (see ingest.Seed). Empty disables it.
+	SeedDir string
+
 	// UploadAPIKey, when set, is required as "Authorization: Bearer <key>"
 	// on the upload and caption routes. When empty those routes only work
 	// if HTTPAddr is a loopback address.
@@ -99,6 +104,8 @@ func (c Config) Validate() error {
 		return errors.New("HTTP_ADDR must not be empty")
 	case c.IngestDir == c.ProcessedDir:
 		return errors.New("INGEST_DIR and PROCESSED_DIR must differ")
+	case c.SeedDir != "" && filepath.Clean(c.SeedDir) == filepath.Clean(c.IngestDir):
+		return errors.New("SEED_DIR and INGEST_DIR must differ: the watcher moves files out of INGEST_DIR")
 	case c.ChatTimeout <= 0:
 		return errors.New("CHAT_TIMEOUT must be a positive duration, e.g. 120s")
 	case c.RateLimitPerMin <= 0:
@@ -129,6 +136,7 @@ func Load() Config {
 		MinScore:                floatOr(os.Getenv("RETRIEVAL_MIN_SCORE"), DefaultMinScore),
 		IngestDir:               envOr("INGEST_DIR", "./documents"),
 		ProcessedDir:            envOr("PROCESSED_DIR", "./documents/processed"),
+		SeedDir:                 os.Getenv("SEED_DIR"),
 		HTTPAddr:                envOr("HTTP_ADDR", "127.0.0.1:8080"),
 		ImageDir:                envOr("IMAGES_DIR", "./documents/images"),
 		VisionModel:             os.Getenv("VISION_MODEL"),

@@ -59,6 +59,14 @@ func Run(parent context.Context, cfg config.Config) error {
 		})
 		logger.Printf("watching %s for new documents", cfg.IngestDir)
 
+		if cfg.SeedDir != "" {
+			wg.Go(func() {
+				if err := ingest.Seed(ctx, cfg.SeedDir, embedder, store, logger); err != nil && ctx.Err() == nil {
+					logger.Printf("seeding %s stopped: %v", cfg.SeedDir, err)
+				}
+			})
+		}
+
 		retriever = rag.New(embedder, store, rag.Options{
 			MinScore: cfg.MinScore,
 			Rewriter: rag.NewRewriter(client),

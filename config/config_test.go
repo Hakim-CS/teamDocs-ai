@@ -79,3 +79,25 @@ func TestValidateRejectsUnknownMode(t *testing.T) {
 		t.Fatal(`RAG_MODE "server" accepted`)
 	}
 }
+
+func TestLoadReadsSeedDir(t *testing.T) {
+	t.Setenv("SEED_DIR", "")
+	if c := Load(); c.SeedDir != "" {
+		t.Fatalf("default SeedDir = %q, want empty (off)", c.SeedDir)
+	}
+	t.Setenv("SEED_DIR", "./corpus")
+	if c := Load(); c.SeedDir != "./corpus" {
+		t.Fatalf("SeedDir = %q", c.SeedDir)
+	}
+}
+
+// The watcher moves files out of INGEST_DIR, so seeding the same folder
+// would race it for every file.
+func TestValidateRejectsSeedDirEqualToIngestDir(t *testing.T) {
+	c := Config{BaseURL: "http://localhost", Model: "model", EmbeddingDim: 3, EmbeddingModel: "embed",
+		HTTPAddr: ":8080", IngestDir: "./docs", ProcessedDir: "out", ChatTimeout: time.Minute, RateLimitPerMin: 30,
+		Mode: ModeREPL, SeedDir: "docs/"}
+	if err := c.Validate(); err == nil {
+		t.Fatal("SEED_DIR equal to INGEST_DIR accepted")
+	}
+}

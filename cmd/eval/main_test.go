@@ -171,6 +171,9 @@ func (stubStore) ReplaceSource(context.Context, string, []vector.Document) error
 func (s stubStore) Query(_ context.Context, vec []float32, _ int) ([]vector.Result, error) {
 	return s.hits[int(vec[0])], nil
 }
+func (stubStore) SourceVersions(context.Context) (map[string]vector.SourceVersion, error) {
+	return nil, nil
+}
 func (stubStore) Ping(context.Context) error { return nil }
 func (stubStore) Close() error               { return nil }
 

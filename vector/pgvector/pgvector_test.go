@@ -183,3 +183,42 @@ func TestPingReachesTheDatabase(t *testing.T) {
 		t.Fatal("Ping on a closed pool succeeded")
 	}
 }
+
+// Each source reports the scheme and content hash its chunks were indexed
+// with. A source whose chunks disagree is left out, so it gets re-indexed.
+func TestSourceVersionsReportsEachSource(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	const same, mixed = "__test_versions_same__.txt", "__test_versions_mixed__.txt"
+	t.Cleanup(func() {
+		s.ReplaceSource(ctx, same, nil)
+		s.ReplaceSource(ctx, mixed, nil)
+	})
+	versioned := func(id, source, scheme, hash string) vector.Document {
+		d := doc(id, source, testDim)
+		d.Metadata["embed_scheme"] = scheme
+		d.Metadata["content_sha256"] = hash
+		return d
+	}
+	if err := s.ReplaceSource(ctx, same, []vector.Document{
+		versioned(same+"#0", same, "m", "h1"), versioned(same+"#1", same, "m", "h1"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceSource(ctx, mixed, []vector.Document{
+		versioned(mixed+"#0", mixed, "m", "h1"), versioned(mixed+"#1", mixed, "m", "h2"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.SourceVersions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (vector.SourceVersion{EmbedScheme: "m", ContentSHA256: "h1"}); got[same] != want {
+		t.Errorf("%s = %+v, want %+v", same, got[same], want)
+	}
+	if v, ok := got[mixed]; ok {
+		t.Errorf("%s = %+v, want it left out", mixed, v)
+	}
+}
