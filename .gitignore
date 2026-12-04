@@ -30,3 +30,7 @@ CLAUDE.md
 
 # Private learning notes (one per task/prompt)
 /learning/
+
+# Local agent config (not part of the project)
+AGENTS.md
+.codex/
