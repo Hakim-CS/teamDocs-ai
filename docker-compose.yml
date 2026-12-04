@@ -10,7 +10,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: rag
     ports:
-      - "5432:5432"
+      # Loopback only, for a local `go run`; the app container reaches
+      # Postgres on the compose network. Set POSTGRES_PORT in .env if
+      # something else (a local Postgres) already uses 5432.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       # Postgres 18+ stores data in a major-version subdirectory and
       # expects the mount at /var/lib/postgresql (the parent), not at
@@ -21,6 +24,54 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Model server for chat and embeddings. CPU by default; models are kept
+  # in the ollama volume, so they download only once.
+  ollama:
+    image: ollama/ollama:0.40.3
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One-shot: pulls the two models the app uses, skipping any already in
+  # the volume, so a restart downloads nothing.
+  ollama-init:
+    image: ollama/ollama:0.40.3
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - for m in nomic-embed-text gemma3; do ollama show "$$m" >/dev/null 2>&1 || ollama pull "$$m" || exit 1; done
+    restart: "no"
+
+  # The web chat at http://localhost:8080/chat. Indexes corpus/ on first
+  # start (several minutes on CPU); restarts skip unchanged files.
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://rag:${POSTGRES_PASSWORD}@postgres:5432/rag?sslmode=disable
+      OPENAI_BASE_URL: http://ollama:11434/v1
+      OPENAI_API_KEY: ollama
+      OPENAI_MODEL: gemma3
+      EMBEDDING_MODEL: nomic-embed-text
+      EMBEDDING_DIM: "768"
+      SEED_DIR: /app/corpus
+    ports:
+      - "127.0.0.1:8080:8080"
 
   # Throwaway database for cmd/eval (truncated on every run). Start with:
   #   docker compose --profile eval up -d eval-db
@@ -43,3 +94,4 @@ services:
 
 volumes:
   pgdata:
+  ollama:

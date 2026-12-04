@@ -9,7 +9,7 @@
 | `EMBEDDING_DIM` | Must match the embedding model (768 for `nomic-embed-text`). Fixed into the schema on first run. |
 | `EMBEDDING_QUERY_PREFIX`, `EMBEDDING_DOCUMENT_PREFIX` | Text prepended before embedding (default none; see the [prefix experiment](experiments.md#experiment-embedding-task-prefixes-no-significant-gain-not-shipped)). |
 | `RETRIEVAL_MIN_SCORE` | Similarity floor on the best retrieved chunk: below it the question counts as out of scope (default 0.55, 0 disables). |
-| `DATABASE_URL`, `POSTGRES_PASSWORD` | App database; the compose file reads the password. |
+| `DATABASE_URL`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | App database; the compose file reads the password and publishes Postgres on `127.0.0.1:${POSTGRES_PORT:-5432}`. Change the port (and `DATABASE_URL`) if a local Postgres already uses 5432. |
 | `EVAL_DATABASE_URL` | Eval database (truncated on every run). |
 | `SYSTEM_PROMPT_FILE` | System prompt, default `prompts/system-custom.md`. |
 | `INGEST_DIR`, `PROCESSED_DIR`, `IMAGES_DIR` | Watched folder, archive folder, uploaded images. |

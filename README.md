@@ -86,7 +86,7 @@ Requirements: Go 1.26+, Docker, and [Ollama](https://ollama.com) (or any OpenAI-
 cp .env.example .env            # set a local Postgres password in both places
 ollama pull gemma3
 ollama pull nomic-embed-text
-docker compose up -d
+docker compose up -d postgres
 cp corpus/*.txt documents/      # the watcher indexes and moves them to documents/processed/
 go run ./cmd/rag
 ```
