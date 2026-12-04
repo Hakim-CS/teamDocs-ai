@@ -49,4 +49,4 @@ The full eval ingest takes about 3 minutes on local Ollama. Use `-skip-ingest` w
 
 ## Roadmap (next, in order)
 
-Make the eval independent of the HNSW graph (`ef_search` or exact scan, then re-baseline) → hybrid FTS + vector with RRF, second attempt (the first failed its ship rule; add an identifier-style eval slice first, see README) → embedding-model bake-off and LLM-rerank experiments (each ships only with `-compare` evidence) → verified structured citations → server-side sessions, upload auth and rate limiting. Each one must move the eval numbers.
+Make the eval independent of the HNSW graph (`ef_search` or exact scan, then re-baseline) → hybrid FTS + vector with RRF, second attempt (the first failed its ship rule; add an identifier-style eval slice first, see docs/experiments.md) → embedding-model bake-off and LLM-rerank experiments (each ships only with `-compare` evidence) → verified structured citations → server-side sessions, upload auth and rate limiting. Each one must move the eval numbers.
