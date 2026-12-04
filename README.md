@@ -2,7 +2,7 @@
 
 **Go stdlib docs RAG with an eval-gated CI.**
 
-[![CI](https://github.com/Hakim-CS/Rag-app-go/actions/workflows/ci.yml/badge.svg)](https://github.com/Hakim-CS/Rag-app-go/actions/workflows/ci.yml)
+[![CI](https://github.com/Hakim-CS/go-docs-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/Hakim-CS/go-docs-rag/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/go-1.26-00ADD8?logo=go)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
