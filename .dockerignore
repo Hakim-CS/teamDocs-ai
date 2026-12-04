@@ -1,0 +1,19 @@
+# Allowlist: send the build only the Go sources, the corpus and the prompt.
+# Everything else (.env, .git, documents/, local notes) stays out of the
+# context. A new top-level package must be added here, or the build fails.
+*
+!go.mod
+!go.sum
+!app
+!chat
+!cmd
+!config
+!ingest
+!llm
+!rag
+!vector
+!web
+!corpus
+!prompts
+**/*_test.go
+**/.DS_Store
